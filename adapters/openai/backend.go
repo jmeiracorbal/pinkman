@@ -1,122 +1,69 @@
 package openai
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"strings"
-	"time"
+ "bytes"
+ "context"
+ "encoding/json"
+ "fmt"
+ "io"
+ "net/http"
+ "net/url"
+ "strings"
+ "time"
 
-	"github.com/jmeiracorbal/pinkman"
+ "github.com/jmeiracorbal/pinkman"
 )
-
 type Config struct {
-	ID           string
-	BaseURL      string
-	APIKey       string
-	Capabilities []pinkman.Capability
-	Priority     int
-	HTTPClient   *http.Client
+ ID string
+ BaseURL string
+ APIKey string
+ Protocol pinkman.Transport
+ ModelCapabilities map[string][]pinkman.Capability
+ Priority int
+ Timeout time.Duration
+ MaxResponseBytes int64
+ HTTPClient *http.Client
 }
-
-type Backend struct {
-	config Config
-	client *http.Client
+type Backend struct { config Config; client *http.Client }
+func New(c Config)(*Backend,error){
+ u,e:=url.Parse(c.BaseURL)
+ if c.ID=="" || e!=nil || u.Host=="" || (u.Scheme!="http" && u.Scheme!="https") || u.User!=nil || u.RawQuery!="" || u.Fragment!="" || c.Timeout<=0 || c.MaxResponseBytes<=0 {return nil,fmt.Errorf("openai: invalid configuration")}
+ if c.Protocol!=pinkman.TransportResponses && c.Protocol!=pinkman.TransportChatCompletions{return nil,fmt.Errorf("openai: explicit protocol required")}
+ client:=http.Client{};if c.HTTPClient!=nil{client=*c.HTTPClient};client.Timeout=c.Timeout
+ client.CheckRedirect=func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}
+ caps:=make(map[string][]pinkman.Capability,len(c.ModelCapabilities));for id,v:=range c.ModelCapabilities{caps[id]=append([]pinkman.Capability(nil),v...)};c.ModelCapabilities=caps
+ return &Backend{config:c,client:&client},nil
 }
-
-func New(config Config) (*Backend, error) {
-	if config.ID == "" {
-		return nil, fmt.Errorf("openai adapter: id is required")
-	}
-	if config.BaseURL == "" {
-		return nil, fmt.Errorf("openai adapter: base URL is required")
-	}
-	client := config.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
-	return &Backend{config: config, client: client}, nil
+func(b *Backend)ID()string{return b.config.ID}
+type HTTPError struct{ StatusCode int }
+func(e *HTTPError)Error()string{return fmt.Sprintf("openai: HTTP status %d",e.StatusCode)}
+func(b *Backend)request(ctx context.Context,method,path string,payload any)([]byte,error){
+ var body io.Reader
+ if payload!=nil{v,e:=json.Marshal(payload);if e!=nil{return nil,pinkman.ErrInvalidInvocation};body=bytes.NewReader(v)}
+ r,e:=http.NewRequestWithContext(ctx,method,strings.TrimRight(b.config.BaseURL,"/")+path,body);if e!=nil{return nil,pinkman.ErrInvalidInvocation}
+ if payload!=nil{r.Header.Set("Content-Type","application/json")}
+ if b.config.APIKey!=""{r.Header.Set("Authorization","Bearer "+b.config.APIKey)}
+ resp,e:=b.client.Do(r);if e!=nil{if ctx.Err()!=nil{return nil,ctx.Err()};return nil,fmt.Errorf("openai: HTTP transport failed")}
+ defer resp.Body.Close()
+ if resp.StatusCode<200 || resp.StatusCode>=300{return nil,&HTTPError{resp.StatusCode}}
+ data,e:=io.ReadAll(io.LimitReader(resp.Body,b.config.MaxResponseBytes+1));if e!=nil{return nil,e}
+ if int64(len(data))>b.config.MaxResponseBytes || !json.Valid(data){return nil,pinkman.ErrProtocol}
+ return data,nil
 }
-
-func (b *Backend) ID() string { return b.config.ID }
-
-func (b *Backend) Discover(ctx context.Context) ([]pinkman.Target, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(b.config.BaseURL, "/")+"/models", nil)
-	if err != nil {
-		return nil, err
-	}
-	b.authorize(req)
-	res, err := b.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-		return nil, fmt.Errorf("openai adapter: models endpoint returned %s: %s", res.Status, strings.TrimSpace(string(body)))
-	}
-	var payload struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&payload); err != nil {
-		return nil, fmt.Errorf("openai adapter: decode models: %w", err)
-	}
-	targets := make([]pinkman.Target, 0, len(payload.Data))
-	for _, model := range payload.Data {
-		if strings.TrimSpace(model.ID) == "" {
-			continue
-		}
-		targets = append(targets, pinkman.Target{
-			Backend: b.config.ID, Model: model.ID, Transport: pinkman.TransportOpenAI,
-			Capabilities: append([]pinkman.Capability(nil), b.config.Capabilities...), Priority: b.config.Priority,
-		})
-	}
-	return targets, nil
+func(b *Backend)Discover(ctx context.Context)([]pinkman.Target,error){
+ raw,e:=b.request(ctx,http.MethodGet,"/models",nil);if e!=nil{return nil,e}
+ var p struct{Data []struct{ID string} }
+ if json.Unmarshal(raw,&p)!=nil || p.Data==nil{return nil,pinkman.ErrProtocol}
+ out:=make([]pinkman.Target,0,len(p.Data));seen:=map[string]bool{}
+ for _,m:=range p.Data{if strings.TrimSpace(m.ID)=="" || seen[m.ID]{return nil,pinkman.ErrProtocol};seen[m.ID]=true
+ out=append(out,pinkman.Target{Backend:b.ID(),Model:m.ID,Transport:b.config.Protocol,Priority:b.config.Priority,Capabilities:pinkman.EffectiveCapabilities(b.config.ModelCapabilities[m.ID],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityTools})})}
+ return out,nil
 }
-
-func (b *Backend) Execute(ctx context.Context, invocation pinkman.Invocation) (pinkman.Result, error) {
-	payload, err := json.Marshal(map[string]any{"model": invocation.Target.Model, "input": invocation.Input})
-	if err != nil {
-		return pinkman.Result{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(b.config.BaseURL, "/")+"/responses", bytes.NewReader(payload))
-	if err != nil {
-		return pinkman.Result{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	b.authorize(req)
-	res, err := b.client.Do(req)
-	if err != nil {
-		return pinkman.Result{}, err
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		return pinkman.Result{}, err
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return pinkman.Result{}, fmt.Errorf("openai adapter: responses endpoint returned %s: %s", res.Status, strings.TrimSpace(string(body)))
-	}
-	return pinkman.Result{Output: extractOutput(body), Raw: body}, nil
-}
-
-func (b *Backend) authorize(req *http.Request) {
-	if b.config.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+b.config.APIKey)
-	}
-}
-
-func extractOutput(body []byte) string {
-	var payload struct {
-		OutputText string `json:"output_text"`
-	}
-	if json.Unmarshal(body, &payload) == nil && payload.OutputText != "" {
-		return payload.OutputText
-	}
-	return string(body)
+func(b *Backend)Execute(ctx context.Context,i pinkman.Invocation)(pinkman.Result,error){
+ if e:=i.Validate();e!=nil{return pinkman.Result{},e}
+ if i.Target.Backend!=b.ID() || i.Target.Transport!=b.config.Protocol || i.Target.Model==""{return pinkman.Result{},pinkman.ErrNoCompatibleTarget}
+ supported:=pinkman.EffectiveCapabilities(b.config.ModelCapabilities[i.Target.Model],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityTools})
+ for _,c:=range i.Requirements(){ok:=false;for _,s:=range supported{if c==s{ok=true}};if !ok{return pinkman.Result{},pinkman.ErrUnsupported}}
+ if b.config.Protocol==pinkman.TransportResponses{return b.responses(ctx,i)}
+ return b.chat(ctx,i)
 }

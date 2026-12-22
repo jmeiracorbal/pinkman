@@ -1,0 +1,42 @@
+package openai
+
+import (
+ "context"
+ "encoding/json"
+ "net/http"
+ "github.com/jmeiracorbal/pinkman"
+)
+type responseItem struct {
+ Type string `json:"type"`
+ Role string `json:"role"`
+ CallID string `json:"call_id"`
+ Name string `json:"name"`
+ Arguments string `json:"arguments"`
+ Content []struct{Type string;Text string} `json:"content"`
+}
+func(b *Backend)responses(ctx context.Context,i pinkman.Invocation)(pinkman.Result,error){
+ input:=[]any{}
+ if len(i.NativeContinuation)>0{var items []json.RawMessage;if json.Unmarshal(i.NativeContinuation,&items)!=nil{return pinkman.Result{},pinkman.ErrInvalidInvocation};for _,item:=range items{input=append(input,item)}}
+ for _,m:=range i.Messages{
+ if m.Role==pinkman.RoleTool{input=append(input,map[string]any{"type":"function_call_output","call_id":m.ToolCallID,"output":m.Text});continue}
+ if m.Text!=""{input=append(input,map[string]any{"role":m.Role,"content":m.Text})}
+ for _,c:=range m.ToolCalls{input=append(input,map[string]any{"type":"function_call","call_id":c.ID,"name":c.Name,"arguments":string(c.Arguments)})}
+ }
+ p:=map[string]any{"model":i.Target.Model,"input":input}
+ if i.MaxOutputTokens!=nil{p["max_output_tokens"]=i.MaxOutputTokens};if i.Temperature!=nil{p["temperature"]=i.Temperature}
+ if len(i.Tools)>0{ts:=[]any{};for _,t:=range i.Tools{ts=append(ts,map[string]any{"type":"function","name":t.Name,"description":t.Description,"parameters":t.Parameters})};p["tools"]=ts}
+ raw,e:=b.request(ctx,http.MethodPost,"/responses",p);if e!=nil{return pinkman.Result{},e}
+ var v struct{Status string;Output []json.RawMessage;Usage *struct{Input *int64 `json:"input_tokens"`;Output *int64 `json:"output_tokens"`;Total *int64 `json:"total_tokens"`}}
+ if json.Unmarshal(raw,&v)!=nil{return pinkman.Result{},pinkman.ErrProtocol}
+ r:=pinkman.Result{Raw:raw,Status:pinkman.Status(v.Status)}
+ switch r.Status{case pinkman.StatusCompleted,pinkman.StatusIncomplete,pinkman.StatusFailed,pinkman.StatusCanceled:default:return pinkman.Result{},pinkman.ErrProtocol}
+ if v.Usage!=nil{r.Usage=&pinkman.Usage{InputTokens:v.Usage.Input,OutputTokens:v.Usage.Output,TotalTokens:v.Usage.Total}}
+ refused:=false
+ for _,x:=range v.Output{var item responseItem;if json.Unmarshal(x,&item)!=nil || item.Type==""{return pinkman.Result{},pinkman.ErrProtocol}
+ switch item.Type{case "message":if item.Role!="assistant"{return pinkman.Result{},pinkman.ErrProtocol};for _,part:=range item.Content{switch part.Type{case "output_text":r.Output+=part.Text;case "refusal":refused=true}}
+ case "function_call":if item.CallID==""||item.Name==""||!json.Valid([]byte(item.Arguments)){return pinkman.Result{},pinkman.ErrProtocol};r.ToolCalls=append(r.ToolCalls,pinkman.ToolCall{ID:item.CallID,Name:item.Name,Arguments:json.RawMessage(item.Arguments)})
+ }}
+ if r.Status==pinkman.StatusCompleted{if refused{r.Status=pinkman.StatusRefused}else if len(r.ToolCalls)>0{r.Status=pinkman.StatusToolCalls}else if r.Output==""{return pinkman.Result{},pinkman.ErrProtocol}}
+ if r.Status==pinkman.StatusToolCalls{continuation:=append(input,any(nil));continuation=continuation[:len(continuation)-1];for _,x:=range v.Output{continuation=append(continuation,x)};r.NativeContinuation,e=json.Marshal(continuation);if e!=nil{return pinkman.Result{},e}}
+ return r,nil
+}

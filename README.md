@@ -1,40 +1,29 @@
 # pinkman
 
-Pinkman is a reusable backend router for AI execution targets.
+A Go library for deterministic model routing and explicit execution transports. It does not orchestrate agents or execute caller-defined tools.
 
-It keeps routing decisions separate from orchestration. A caller supplies execution requirements; Pinkman discovers compatible targets, filters them, ranks them deterministically, and invokes the selected backend through an adapter.
+## Transports
 
-## Responsibilities
+- Responses: GET /models and POST /responses.
+- Chat Completions: GET /models and POST /chat/completions.
+- OpenCode: explicit executable, directory and expected CLI version; JSON events.
 
-- discover only targets that are actually available through configured backends;
-- filter targets by backend, model and required capabilities;
-- rank compatible targets deterministically;
-- execute an explicitly selected target;
-- keep provider-specific HTTP and CLI details behind adapters.
+Set the HTTP base URL including the API version (for example https://example.com/v1), protocol, timeout, response size limit, and declared capabilities per model. Missing capability declarations are unknown and rejected for execution. Discovery never performs inference. Catalog refreshes the selected backend before executing and does not change destinations.
 
-Pinkman does **not** decide how many models to run, whether they should run in parallel, whether a reviewer is required, or when an agent loop should stop. Those decisions belong to the orchestrating runtime.
+Use Invocation.Messages with RoleUser for plain text. HTTP callers can supply function declarations and receive pending tool calls. For Responses, return NativeContinuation with new tool-result messages. For Chat Completions, submit the assistant tool calls and correlated tool-result messages in the conversation history. Never reuse continuation across targets. Inspect Result.Status before consuming Output.
 
-## Initial transports
+No streaming or structured output is advertised. OpenCode supports only a single user message through the current adapter, with external tool management. Linux and macOS process-group cancellation is implemented; other platforms are not verified for descendant cancellation.
 
-- OpenAI-compatible HTTP: discovery through `GET /v1/models`, execution through `POST /v1/responses`, Bearer API-key authentication.
-- OpenCode CLI: discovery through `opencode models`, execution through `opencode run --standalone --format json` with an optional `--model` argument.
+## Compatibility
 
-## Package layout
+| Transport | Text | Caller tools | Structured output | Real endpoint verification |
+|---|---|---|---|---|
+| Responses | Fixture | Implemented, unverified | Not supported | Pending |
+| Chat Completions | Fixture | Implemented, unverified | Not supported | Pending |
+| OpenCode | Event fixture | Not supported | Not supported | Pending |
 
-```text
-.
-├── adapters/
-│   ├── openai/
-│   └── opencode/
-├── catalog.go
-├── resolver.go
-└── types.go
-```
+No provider family is assumed compatible. Real CLI versions and endpoints must be verified before release.
 
-## Design constraints
+## Validation
 
-- No silent fallbacks.
-- Discovery is read-only.
-- Repeated discovery over an unchanged environment is idempotent.
-- Only discovered and compatible targets are returned to callers.
-- Routing stays deterministic for the same request and target catalog.
+Run go mod tidy -diff, go test -race ./..., go vet ./..., and go build ./....
