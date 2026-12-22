@@ -7,6 +7,7 @@ import (
  "fmt"
  "os/exec"
  "path/filepath"
+ "runtime"
  "sort"
  "strings"
  "time"
@@ -24,6 +25,7 @@ type Config struct{
 }
 type Backend struct{config Config;path string}
 func New(c Config)(*Backend,error){
+ if runtime.GOOS!="linux" && runtime.GOOS!="darwin" { return nil,pinkman.ErrUnsupported }
  if c.ID==""||c.Executable==""||!filepath.IsAbs(c.Directory)||c.Version==""||c.Timeout<=0||c.MaxOutputBytes<=0{return nil,fmt.Errorf("opencode: invalid configuration")}
  p,e:=exec.LookPath(c.Executable);if e!=nil{return nil,fmt.Errorf("opencode: executable unavailable")}
  p,e=filepath.Abs(p);if e!=nil{return nil,e}
@@ -55,7 +57,7 @@ func(b *Backend)DefaultTarget(ctx context.Context)(pinkman.Target,error){
 func(b *Backend)Execute(ctx context.Context,i pinkman.Invocation)(pinkman.Result,error){
  if e:=i.Validate();e!=nil{return pinkman.Result{},e}
  if i.Target.Backend!=b.ID()||i.Target.Model==""||i.Target.Transport!=pinkman.TransportCommand{return pinkman.Result{},pinkman.ErrNoCompatibleTarget}
- if len(i.Messages)!=1||i.Messages[0].Role!=pinkman.RoleUser||len(i.Tools)>0||i.MaxOutputTokens!=nil||i.Temperature!=nil||len(i.NativeContinuation)>0{return pinkman.Result{},pinkman.ErrUnsupported}
+ if len(i.Messages)!=1||i.Messages[0].Role!=pinkman.RoleUser||len(i.Tools)>0||i.OutputFormat!=nil||i.MaxOutputTokens!=nil||i.Temperature!=nil||len(i.NativeContinuation)>0{return pinkman.Result{},pinkman.ErrUnsupported}
  caps:=pinkman.EffectiveCapabilities(b.config.ModelCapabilities[i.Target.Model],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityCoding})
  for _,r:=range i.Requirements(){ok:=false;for _,c:=range caps{if r==c{ok=true}};if !ok{return pinkman.Result{},pinkman.ErrUnsupported}}
  if e:=b.checkVersion(ctx);e!=nil{return pinkman.Result{},e}

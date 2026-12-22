@@ -13,6 +13,7 @@ func(b *Backend)chat(ctx context.Context,i pinkman.Invocation)(pinkman.Result,er
  for _,m:=range i.Messages{v:=map[string]any{"role":m.Role,"content":m.Text};if m.Role==pinkman.RoleTool{v["tool_call_id"]=m.ToolCallID};if len(m.ToolCalls)>0{cs:=[]chatCall{};for _,c:=range m.ToolCalls{cs=append(cs,chatCall{ID:c.ID,Type:"function",Function:chatFunction{Name:c.Name,Arguments:string(c.Arguments)}})};v["tool_calls"]=cs};ms=append(ms,v)}
  p:=map[string]any{"model":i.Target.Model,"messages":ms,"n":1}
  if i.MaxOutputTokens!=nil{p["max_completion_tokens"]=i.MaxOutputTokens};if i.Temperature!=nil{p["temperature"]=i.Temperature}
+ if i.OutputFormat!=nil{p["response_format"]=map[string]any{"type":"json_schema","json_schema":map[string]any{"name":i.OutputFormat.Name,"schema":i.OutputFormat.Schema,"strict":true}}}
  if len(i.Tools)>0{ts:=[]any{};for _,t:=range i.Tools{ts=append(ts,map[string]any{"type":"function","function":map[string]any{"name":t.Name,"description":t.Description,"parameters":t.Parameters}})};p["tools"]=ts}
  raw,e:=b.request(ctx,http.MethodPost,"/chat/completions",p);if e!=nil{return pinkman.Result{},e}
  var v struct{Choices []struct{Finish string `json:"finish_reason"`;Message struct{Role string;Content *string;Refusal *string;Calls []chatCall `json:"tool_calls"`}};Usage *struct{Input *int64 `json:"prompt_tokens"`;Output *int64 `json:"completion_tokens"`;Total *int64 `json:"total_tokens"`}}

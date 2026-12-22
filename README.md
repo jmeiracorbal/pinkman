@@ -12,14 +12,14 @@ Set the HTTP base URL including the API version (for example https://example.com
 
 Use Invocation.Messages with RoleUser for plain text. HTTP callers can supply function declarations and receive pending tool calls. For Responses, return NativeContinuation with new tool-result messages. For Chat Completions, submit the assistant tool calls and correlated tool-result messages in the conversation history. Never reuse continuation across targets. Inspect Result.Status before consuming Output.
 
-No streaming or structured output is advertised. OpenCode supports only a single user message through the current adapter, with external tool management. Linux and macOS process-group cancellation is implemented; other platforms are not verified for descendant cancellation.
+Streaming is not advertised. HTTP structured output requires an explicit model capability and uses native JSON Schema formats with local validation. External schema references are disabled. OpenCode supports only a single user message through the current adapter, with external tool management. OpenCode is restricted to Linux and macOS for process-group cancellation.
 
 ## Compatibility
 
 | Transport | Text | Caller tools | Structured output | Real endpoint verification |
 |---|---|---|---|---|
-| Responses | Fixture | Implemented, unverified | Not supported | Pending |
-| Chat Completions | Fixture | Implemented, unverified | Not supported | Pending |
+| Responses | Fixture | Implemented, unverified | Fixture | Pending |
+| Chat Completions | Fixture | Implemented, unverified | Fixture | Pending |
 | OpenCode | Event fixture | Not supported | Not supported | Pending |
 
 No provider family is assumed compatible. Real CLI versions and endpoints must be verified before release.

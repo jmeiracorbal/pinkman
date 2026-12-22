@@ -56,14 +56,19 @@ func(b *Backend)Discover(ctx context.Context)([]pinkman.Target,error){
  if json.Unmarshal(raw,&p)!=nil || p.Data==nil{return nil,pinkman.ErrProtocol}
  out:=make([]pinkman.Target,0,len(p.Data));seen:=map[string]bool{}
  for _,m:=range p.Data{if strings.TrimSpace(m.ID)=="" || seen[m.ID]{return nil,pinkman.ErrProtocol};seen[m.ID]=true
- out=append(out,pinkman.Target{Backend:b.ID(),Model:m.ID,Transport:b.config.Protocol,Priority:b.config.Priority,Capabilities:pinkman.EffectiveCapabilities(b.config.ModelCapabilities[m.ID],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityTools})})}
+ out=append(out,pinkman.Target{Backend:b.ID(),Model:m.ID,Transport:b.config.Protocol,Priority:b.config.Priority,Capabilities:pinkman.EffectiveCapabilities(b.config.ModelCapabilities[m.ID],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityTools,pinkman.CapabilityStructuredOutput})})}
  return out,nil
 }
 func(b *Backend)Execute(ctx context.Context,i pinkman.Invocation)(pinkman.Result,error){
  if e:=i.Validate();e!=nil{return pinkman.Result{},e}
  if i.Target.Backend!=b.ID() || i.Target.Transport!=b.config.Protocol || i.Target.Model==""{return pinkman.Result{},pinkman.ErrNoCompatibleTarget}
- supported:=pinkman.EffectiveCapabilities(b.config.ModelCapabilities[i.Target.Model],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityTools})
+ supported:=pinkman.EffectiveCapabilities(b.config.ModelCapabilities[i.Target.Model],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityTools,pinkman.CapabilityStructuredOutput})
  for _,c:=range i.Requirements(){ok:=false;for _,s:=range supported{if c==s{ok=true}};if !ok{return pinkman.Result{},pinkman.ErrUnsupported}}
- if b.config.Protocol==pinkman.TransportResponses{return b.responses(ctx,i)}
- return b.chat(ctx,i)
+ if e:=validateSchemas(i);e!=nil{return pinkman.Result{},e}
+ var result pinkman.Result
+ var err error
+ if b.config.Protocol==pinkman.TransportResponses{result,err=b.responses(ctx,i)}else{result,err=b.chat(ctx,i)}
+ if err!=nil{return pinkman.Result{},err}
+ if e:=validateResult(i,result);e!=nil{return pinkman.Result{},e}
+ return result,nil
 }

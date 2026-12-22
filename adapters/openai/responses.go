@@ -24,6 +24,7 @@ func(b *Backend)responses(ctx context.Context,i pinkman.Invocation)(pinkman.Resu
  }
  p:=map[string]any{"model":i.Target.Model,"input":input}
  if i.MaxOutputTokens!=nil{p["max_output_tokens"]=i.MaxOutputTokens};if i.Temperature!=nil{p["temperature"]=i.Temperature}
+ if i.OutputFormat!=nil{p["text"]=map[string]any{"format":map[string]any{"type":"json_schema","name":i.OutputFormat.Name,"schema":i.OutputFormat.Schema,"strict":true}}}
  if len(i.Tools)>0{ts:=[]any{};for _,t:=range i.Tools{ts=append(ts,map[string]any{"type":"function","name":t.Name,"description":t.Description,"parameters":t.Parameters})};p["tools"]=ts}
  raw,e:=b.request(ctx,http.MethodPost,"/responses",p);if e!=nil{return pinkman.Result{},e}
  var v struct{Status string;Output []json.RawMessage;Usage *struct{Input *int64 `json:"input_tokens"`;Output *int64 `json:"output_tokens"`;Total *int64 `json:"total_tokens"`}}
@@ -37,6 +38,6 @@ func(b *Backend)responses(ctx context.Context,i pinkman.Invocation)(pinkman.Resu
  case "function_call":if item.CallID==""||item.Name==""||!json.Valid([]byte(item.Arguments)){return pinkman.Result{},pinkman.ErrProtocol};r.ToolCalls=append(r.ToolCalls,pinkman.ToolCall{ID:item.CallID,Name:item.Name,Arguments:json.RawMessage(item.Arguments)})
  }}
  if r.Status==pinkman.StatusCompleted{if refused{r.Status=pinkman.StatusRefused}else if len(r.ToolCalls)>0{r.Status=pinkman.StatusToolCalls}else if r.Output==""{return pinkman.Result{},pinkman.ErrProtocol}}
- if r.Status==pinkman.StatusToolCalls{continuation:=append(input,any(nil));continuation=continuation[:len(continuation)-1];for _,x:=range v.Output{continuation=append(continuation,x)};r.NativeContinuation,e=json.Marshal(continuation);if e!=nil{return pinkman.Result{},e}}
+ if r.Status==pinkman.StatusToolCalls{continuation:=input;for _,x:=range v.Output{continuation=append(continuation,x)};r.NativeContinuation,e=json.Marshal(continuation);if e!=nil{return pinkman.Result{},e}}
  return r,nil
 }

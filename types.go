@@ -72,10 +72,15 @@ const (
  StatusRefused Status = "refused"
  StatusToolCalls Status = "tool_calls"
 )
+type OutputFormat struct {
+ Name string
+ Schema json.RawMessage
+}
 type Invocation struct {
  Target Target
  Messages []Message
  Tools []Tool
+ OutputFormat *OutputFormat
  RequiredCapabilities []Capability
  MaxOutputTokens *int
  Temperature *float64
@@ -96,6 +101,7 @@ var ErrProtocol = errors.New("pinkman: invalid protocol response")
 
 func (i Invocation) Requirements() []Capability {
  r := append([]Capability{CapabilityText}, i.RequiredCapabilities...)
+ if i.OutputFormat!=nil { r=append(r,CapabilityStructuredOutput) }
  if len(i.Tools)>0 { r=append(r,CapabilityTools) }
  for _, m := range i.Messages { if m.Role==RoleTool || len(m.ToolCalls)>0 { r=append(r,CapabilityTools); break } }
  return r
@@ -113,6 +119,7 @@ func (i Invocation) Validate() error {
  }
  seen:=map[string]bool{}
  for _,t:=range i.Tools { if t.Name=="" || seen[t.Name] || !json.Valid(t.Parameters) { return ErrInvalidInvocation }; seen[t.Name]=true }
+ if i.OutputFormat!=nil { if i.OutputFormat.Name=="" || !json.Valid(i.OutputFormat.Schema) { return ErrInvalidInvocation } }
  if len(i.NativeContinuation)>0 && !json.Valid(i.NativeContinuation) { return ErrInvalidInvocation }
  return nil
 }
