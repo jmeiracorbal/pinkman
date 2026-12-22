@@ -16,6 +16,7 @@ func TestStructuredOutput(t *testing.T){
   for _,valid:=range []bool{true,false}{
    output:="{\"value\":1}";if !valid{output="{\"value\":\"wrong\"}"}
    server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+    if r.URL.Path=="/models"{w.Write([]byte("{\"data\":[{\"id\":\"m\"}]}"));return}
     var body map[string]any;if json.NewDecoder(r.Body).Decode(&body)!=nil{t.Error("invalid request")}
     var result any
     if protocol==pinkman.TransportResponses{

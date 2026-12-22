@@ -57,10 +57,9 @@ func(b *Backend)DefaultTarget(ctx context.Context)(pinkman.Target,error){
 func(b *Backend)Execute(ctx context.Context,i pinkman.Invocation)(pinkman.Result,error){
  if e:=i.Validate();e!=nil{return pinkman.Result{},e}
  if i.Target.Backend!=b.ID()||i.Target.Model==""||i.Target.Transport!=pinkman.TransportCommand{return pinkman.Result{},pinkman.ErrNoCompatibleTarget}
- if len(i.Messages)!=1||i.Messages[0].Role!=pinkman.RoleUser||len(i.Tools)>0||i.OutputFormat!=nil||i.MaxOutputTokens!=nil||i.Temperature!=nil||len(i.NativeContinuation)>0{return pinkman.Result{},pinkman.ErrUnsupported}
- caps:=pinkman.EffectiveCapabilities(b.config.ModelCapabilities[i.Target.Model],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityCoding})
- for _,r:=range i.Requirements(){ok:=false;for _,c:=range caps{if r==c{ok=true}};if !ok{return pinkman.Result{},pinkman.ErrUnsupported}}
- if e:=b.checkVersion(ctx);e!=nil{return pinkman.Result{},e}
+ if len(i.Messages)!=1||i.Messages[0].Role!=pinkman.RoleUser||len(i.Tools)>0||i.OutputFormat!=nil||i.MaxOutputTokens!=nil||i.Temperature!=nil||i.Continuation!=nil{return pinkman.Result{},pinkman.ErrUnsupported}
+ t,e:=pinkman.VerifyTarget(ctx,b,i.Target,i.Requirements());if e!=nil{return pinkman.Result{},e}
+ i.Target=t
  raw,e:=b.run(ctx,"run","--format","json","--model",i.Target.Model,"--",i.Messages[0].Text);if e!=nil{return pinkman.Result{},e};return parseEvents(raw)
 }
 func ParseModels(raw string)[]string{
@@ -69,6 +68,7 @@ func ParseModels(raw string)[]string{
 }
 func parseEvents(raw []byte)(pinkman.Result,error){
  var session,output,stepText string;finished:=false;active:=false
+ status:=pinkman.StatusCompleted
  for _,line:=range bytes.Split(raw,[]byte("\n")){if len(bytes.TrimSpace(line))==0{continue}
  var e struct{Type string;SessionID string `json:"sessionID"`;Part struct{Type string;Text string;Reason string;SessionID string `json:"sessionID"`}}
  if json.Unmarshal(line,&e)!=nil||e.SessionID==""||e.Type==""{return pinkman.Result{},pinkman.ErrProtocol}
@@ -77,11 +77,11 @@ func parseEvents(raw []byte)(pinkman.Result,error){
  if finished{return pinkman.Result{},pinkman.ErrProtocol}
  switch e.Type{case "step_start":if active{return pinkman.Result{},pinkman.ErrProtocol};active=true;stepText=""
  case "text":if !active||e.Part.Type!="text"{return pinkman.Result{},pinkman.ErrProtocol};stepText+=e.Part.Text
- case "step_finish":if !active{return pinkman.Result{},pinkman.ErrProtocol};active=false;if e.Part.Reason=="stop"{output=stepText;finished=true}else if e.Part.Reason!="tool-calls"{return pinkman.Result{Status:pinkman.StatusIncomplete},nil}
+ case "step_finish":if !active{return pinkman.Result{},pinkman.ErrProtocol};active=false;if e.Part.Reason=="stop"{output=stepText;finished=true}else if e.Part.Reason=="length" || e.Part.Reason=="content-filter"{output=stepText;status=pinkman.StatusIncomplete;finished=true}else if e.Part.Reason!="tool-calls"{return pinkman.Result{},pinkman.ErrProtocol}
  case "error":return pinkman.Result{},fmt.Errorf("opencode: execution failed")
- case "tool_use","reasoning":
+ case "tool_use","reasoning":if !active{return pinkman.Result{},pinkman.ErrProtocol}
  default:return pinkman.Result{},pinkman.ErrProtocol}
  }
- if !finished||active||output==""{return pinkman.Result{},pinkman.ErrProtocol}
- return pinkman.Result{Output:output,Status:pinkman.StatusCompleted},nil
+ if !finished||active||(status==pinkman.StatusCompleted&&output==""){return pinkman.Result{},pinkman.ErrProtocol}
+ return pinkman.Result{Output:output,Status:status},nil
 }

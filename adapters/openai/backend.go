@@ -62,8 +62,8 @@ func(b *Backend)Discover(ctx context.Context)([]pinkman.Target,error){
 func(b *Backend)Execute(ctx context.Context,i pinkman.Invocation)(pinkman.Result,error){
  if e:=i.Validate();e!=nil{return pinkman.Result{},e}
  if i.Target.Backend!=b.ID() || i.Target.Transport!=b.config.Protocol || i.Target.Model==""{return pinkman.Result{},pinkman.ErrNoCompatibleTarget}
- supported:=pinkman.EffectiveCapabilities(b.config.ModelCapabilities[i.Target.Model],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityTools,pinkman.CapabilityStructuredOutput})
- for _,c:=range i.Requirements(){ok:=false;for _,s:=range supported{if c==s{ok=true}};if !ok{return pinkman.Result{},pinkman.ErrUnsupported}}
+ t,e:=pinkman.VerifyTarget(ctx,b,i.Target,i.Requirements());if e!=nil{return pinkman.Result{},e}
+ i.Target=t
  if e:=validateSchemas(i);e!=nil{return pinkman.Result{},e}
  var result pinkman.Result
  var err error

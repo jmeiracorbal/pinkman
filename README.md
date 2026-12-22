@@ -8,9 +8,9 @@ A Go library for deterministic model routing and explicit execution transports. 
 - Chat Completions: GET /models and POST /chat/completions.
 - OpenCode: explicit executable, directory and expected CLI version; JSON events.
 
-Set the HTTP base URL including the API version (for example https://example.com/v1), protocol, timeout, response size limit, and declared capabilities per model. Missing capability declarations are unknown and rejected for execution. Discovery never performs inference. Catalog refreshes the selected backend before executing and does not change destinations.
+Set the HTTP base URL including the API version (for example https://example.com/v1), protocol, timeout, response size limit, and declared capabilities per model. Missing capability declarations are unknown and rejected for execution. Discovery never performs inference. Catalog and direct adapter execution refresh the selected backend before executing and does not change destinations.
 
-Use Invocation.Messages with RoleUser for plain text. HTTP callers can supply function declarations and receive pending tool calls. For Responses, return NativeContinuation with new tool-result messages. For Chat Completions, submit the assistant tool calls and correlated tool-result messages in the conversation history. Never reuse continuation across targets. Inspect Result.Status before consuming Output.
+Use Invocation.Messages with RoleUser for plain text. HTTP callers can supply function declarations and receive pending tool calls. For either HTTP protocol, pass Result.Continuation with exactly one tool-result message per pending call. The opaque in-memory continuation preserves native history and rejects a different backend, model or transport. Explicit conversation history is also validated for correlated tool results. Inspect Result.Status before consuming Output.
 
 Streaming is not advertised. HTTP structured output requires an explicit model capability and uses native JSON Schema formats with local validation. External schema references are disabled. OpenCode supports only a single user message through the current adapter, with external tool management. OpenCode is restricted to Linux and macOS for process-group cancellation.
 

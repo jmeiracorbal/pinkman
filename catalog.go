@@ -41,9 +41,9 @@ func(c *Catalog)DefaultTarget(ctx context.Context,id string)(Target,error){
  b,ok:=c.backends[id];if !ok{return Target{},ErrNoCompatibleTarget}
  p,ok:=b.(DefaultTargetProvider);if !ok{return Target{},ErrNoCompatibleTarget}
  t,e:=p.DefaultTarget(ctx);if e!=nil{return Target{},e}
- return c.verify(ctx,b,t,nil)
+ return VerifyTarget(ctx,b,t,nil)
 }
-func(c *Catalog)verify(ctx context.Context,b Backend,want Target,required []Capability)(Target,error){
+func VerifyTarget(ctx context.Context,b Backend,want Target,required []Capability)(Target,error){
  ts,e:=discover(ctx,b);if e!=nil{return Target{},e}
  for _,t:=range ts{if t.Backend==want.Backend && t.Model==want.Model && t.Transport==want.Transport{
   if !hasAll(t.Capabilities,required){return Target{},ErrUnsupported};return t,nil
@@ -53,6 +53,6 @@ func(c *Catalog)verify(ctx context.Context,b Backend,want Target,required []Capa
 func(c *Catalog)Execute(ctx context.Context,i Invocation)(Result,error){
  if e:=i.Validate();e!=nil{return Result{},e}
  b,ok:=c.backends[i.Target.Backend];if !ok{return Result{},ErrNoCompatibleTarget}
- t,e:=c.verify(ctx,b,i.Target,i.Requirements());if e!=nil{return Result{},e}
+ t,e:=VerifyTarget(ctx,b,i.Target,i.Requirements());if e!=nil{return Result{},e}
  i.Target=t;return b.Execute(ctx,i)
 }

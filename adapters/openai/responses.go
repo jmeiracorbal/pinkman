@@ -16,7 +16,7 @@ type responseItem struct {
 }
 func(b *Backend)responses(ctx context.Context,i pinkman.Invocation)(pinkman.Result,error){
  input:=[]any{}
- if len(i.NativeContinuation)>0{var items []json.RawMessage;if json.Unmarshal(i.NativeContinuation,&items)!=nil{return pinkman.Result{},pinkman.ErrInvalidInvocation};for _,item:=range items{input=append(input,item)}}
+ if i.Continuation!=nil{history,e:=i.Continuation.Resume(i.Target,i.Messages);if e!=nil{return pinkman.Result{},e};var items []json.RawMessage;if json.Unmarshal(history,&items)!=nil{return pinkman.Result{},pinkman.ErrInvalidInvocation};for _,item:=range items{input=append(input,item)}}
  for _,m:=range i.Messages{
  if m.Role==pinkman.RoleTool{input=append(input,map[string]any{"type":"function_call_output","call_id":m.ToolCallID,"output":m.Text});continue}
  if m.Text!=""{input=append(input,map[string]any{"role":m.Role,"content":m.Text})}
@@ -38,6 +38,6 @@ func(b *Backend)responses(ctx context.Context,i pinkman.Invocation)(pinkman.Resu
  case "function_call":if item.CallID==""||item.Name==""||!json.Valid([]byte(item.Arguments)){return pinkman.Result{},pinkman.ErrProtocol};r.ToolCalls=append(r.ToolCalls,pinkman.ToolCall{ID:item.CallID,Name:item.Name,Arguments:json.RawMessage(item.Arguments)})
  }}
  if r.Status==pinkman.StatusCompleted{if refused{r.Status=pinkman.StatusRefused}else if len(r.ToolCalls)>0{r.Status=pinkman.StatusToolCalls}else if r.Output==""{return pinkman.Result{},pinkman.ErrProtocol}}
- if r.Status==pinkman.StatusToolCalls{continuation:=input;for _,x:=range v.Output{continuation=append(continuation,x)};r.NativeContinuation,e=json.Marshal(continuation);if e!=nil{return pinkman.Result{},e}}
+ if r.Status==pinkman.StatusToolCalls{continuation:=input;for _,x:=range v.Output{continuation=append(continuation,x)};history,e:=json.Marshal(continuation);if e!=nil{return pinkman.Result{},e};r.Continuation,e=pinkman.NewContinuation(i.Target,history,r.ToolCalls);if e!=nil{return pinkman.Result{},e}}
  return r,nil
 }
