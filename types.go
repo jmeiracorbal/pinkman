@@ -18,7 +18,6 @@ const (
  CapabilityText Capability = "text"
  CapabilityTools Capability = "tools"
  CapabilityCoding Capability = "coding"
- CapabilityStreaming Capability = "streaming"
  CapabilityStructuredOutput Capability = "structured-output"
 )
 type Target struct {
@@ -128,9 +127,13 @@ func EffectiveCapabilities(declared, supported []Capability) []Capability {
  for _,c:=range supported { if hasAll(declared,[]Capability{c}) { out=append(out,c) } }
  return out
 }
+// Backend implementations must validate the exact discovered target and all invocation
+// requirements before execution. VerifyTarget provides the shared implementation.
+// Catalog does not repeat discovery performed by Execute.
 type Backend interface {
  ID() string
  Discover(context.Context) ([]Target,error)
  Execute(context.Context,Invocation) (Result,error)
 }
+// DefaultTargetProvider must return an explicit default verified against current discovery.
 type DefaultTargetProvider interface { DefaultTarget(context.Context) (Target,error) }

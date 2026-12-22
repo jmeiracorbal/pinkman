@@ -22,14 +22,7 @@ func (Resolver) Resolve(req RouteRequest, targets []Target) ([]Candidate, error)
 			continue
 		}
 
-		score := target.Priority
-		if req.Backend != "" && target.Backend == req.Backend {
-			score += 100
-		}
-		if req.Model != "" && target.Model == req.Model {
-			score += 1000
-		}
-		candidates = append(candidates, Candidate{Target: target, Score: score})
+		candidates = append(candidates, Candidate{Target: target, Score: target.Priority})
 	}
 
 	if len(candidates) == 0 {
@@ -43,7 +36,10 @@ func (Resolver) Resolve(req RouteRequest, targets []Target) ([]Candidate, error)
 		if candidates[i].Target.Backend != candidates[j].Target.Backend {
 			return candidates[i].Target.Backend < candidates[j].Target.Backend
 		}
-		return candidates[i].Target.Model < candidates[j].Target.Model
+		if candidates[i].Target.Model != candidates[j].Target.Model {
+			return candidates[i].Target.Model < candidates[j].Target.Model
+		}
+		return candidates[i].Target.Transport < candidates[j].Target.Transport
 	})
 	return candidates, nil
 }

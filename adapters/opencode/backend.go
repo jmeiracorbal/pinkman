@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package opencode
 
 import (
@@ -7,7 +9,6 @@ import (
  "fmt"
  "os/exec"
  "path/filepath"
- "runtime"
  "sort"
  "strings"
  "time"
@@ -25,7 +26,6 @@ type Config struct{
 }
 type Backend struct{config Config;path string}
 func New(c Config)(*Backend,error){
- if runtime.GOOS!="linux" && runtime.GOOS!="darwin" { return nil,pinkman.ErrUnsupported }
  if c.ID==""||c.Executable==""||!filepath.IsAbs(c.Directory)||c.Version==""||c.Timeout<=0||c.MaxOutputBytes<=0{return nil,fmt.Errorf("opencode: invalid configuration")}
  p,e:=exec.LookPath(c.Executable);if e!=nil{return nil,fmt.Errorf("opencode: executable unavailable")}
  p,e=filepath.Abs(p);if e!=nil{return nil,e}

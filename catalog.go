@@ -41,8 +41,10 @@ func(c *Catalog)DefaultTarget(ctx context.Context,id string)(Target,error){
  b,ok:=c.backends[id];if !ok{return Target{},ErrNoCompatibleTarget}
  p,ok:=b.(DefaultTargetProvider);if !ok{return Target{},ErrNoCompatibleTarget}
  t,e:=p.DefaultTarget(ctx);if e!=nil{return Target{},e}
- return VerifyTarget(ctx,b,t,nil)
+ if t.Backend!=id || strings.TrimSpace(t.Model)=="" || t.Transport==""{return Target{},ErrProtocol}
+ return t,nil
 }
+// VerifyTarget refreshes discovery and checks the requested identity and capabilities.
 func VerifyTarget(ctx context.Context,b Backend,want Target,required []Capability)(Target,error){
  ts,e:=discover(ctx,b);if e!=nil{return Target{},e}
  for _,t:=range ts{if t.Backend==want.Backend && t.Model==want.Model && t.Transport==want.Transport{
@@ -53,6 +55,6 @@ func VerifyTarget(ctx context.Context,b Backend,want Target,required []Capabilit
 func(c *Catalog)Execute(ctx context.Context,i Invocation)(Result,error){
  if e:=i.Validate();e!=nil{return Result{},e}
  b,ok:=c.backends[i.Target.Backend];if !ok{return Result{},ErrNoCompatibleTarget}
- t,e:=VerifyTarget(ctx,b,i.Target,i.Requirements());if e!=nil{return Result{},e}
- i.Target=t;return b.Execute(ctx,i)
+ if strings.TrimSpace(i.Target.Model)==""||i.Target.Transport==""{return Result{},ErrNoCompatibleTarget}
+ return b.Execute(ctx,i)
 }

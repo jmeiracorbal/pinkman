@@ -24,10 +24,20 @@ func compileSchema(raw json.RawMessage) (*jsonschema.Schema,error) {
 }
 type denyExternalLoader struct{}
 func(denyExternalLoader)Load(string)(any,error){return nil,fmt.Errorf("external schema references are disabled")}
-func validateSchemas(i pinkman.Invocation)error{
- if i.OutputFormat!=nil{if _,e:=compileSchema(i.OutputFormat.Schema);e!=nil{return e}}
- for _,t:=range i.Tools{if _,e:=compileSchema(t.Parameters);e!=nil{return e}}
- return nil
+// compiledSchemas are scoped to one invocation and shared by request and result validation.
+type compiledSchemas struct {
+ output *jsonschema.Schema
+ tools map[string]*jsonschema.Schema
+}
+func compileSchemas(i pinkman.Invocation)(compiledSchemas,error){
+ c:=compiledSchemas{tools:make(map[string]*jsonschema.Schema,len(i.Tools))}
+ if i.OutputFormat!=nil{
+  s,e:=compileSchema(i.OutputFormat.Schema);if e!=nil{return compiledSchemas{},e};c.output=s
+ }
+ for _,t:=range i.Tools{
+  s,e:=compileSchema(t.Parameters);if e!=nil{return compiledSchemas{},e};c.tools[t.Name]=s
+ }
+ return c,nil
 }
 func validateJSON(schema *jsonschema.Schema,raw []byte)error{
  if !json.Valid(raw){return pinkman.ErrProtocol}
@@ -36,21 +46,16 @@ func validateJSON(schema *jsonschema.Schema,raw []byte)error{
  if dec.Decode(&value)!=nil || schema.Validate(value)!=nil{return pinkman.ErrProtocol}
  return nil
 }
-func validateResult(i pinkman.Invocation,r pinkman.Result)error{
- if r.Status==pinkman.StatusCompleted && i.OutputFormat!=nil{
-  s,e:=compileSchema(i.OutputFormat.Schema);if e!=nil{return e}
-  if e=validateJSON(s,[]byte(r.Output));e!=nil{return e}
+func(c compiledSchemas)validateResult(r pinkman.Result)error{
+ if r.Status==pinkman.StatusCompleted && c.output!=nil{
+  if e:=validateJSON(c.output,[]byte(r.Output));e!=nil{return e}
  }
  if r.Status!=pinkman.StatusToolCalls{return nil}
  seen:=map[string]bool{}
  for _,call:=range r.ToolCalls{
   if seen[call.ID]{return pinkman.ErrProtocol};seen[call.ID]=true
-  found:=false
-  for _,tool:=range i.Tools{if tool.Name==call.Name{
-    found=true;s,e:=compileSchema(tool.Parameters);if e!=nil{return e}
-    if e=validateJSON(s,call.Arguments);e!=nil{return e};break
-  }}
-  if !found{return pinkman.ErrProtocol}
+  s,ok:=c.tools[call.Name];if !ok{return pinkman.ErrProtocol}
+  if e:=validateJSON(s,call.Arguments);e!=nil{return e}
  }
  return nil
 }

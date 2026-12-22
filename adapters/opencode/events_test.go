@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package opencode
 import "testing"
 func TestFinalStep(t *testing.T){

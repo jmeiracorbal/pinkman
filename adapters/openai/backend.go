@@ -64,11 +64,11 @@ func(b *Backend)Execute(ctx context.Context,i pinkman.Invocation)(pinkman.Result
  if i.Target.Backend!=b.ID() || i.Target.Transport!=b.config.Protocol || i.Target.Model==""{return pinkman.Result{},pinkman.ErrNoCompatibleTarget}
  t,e:=pinkman.VerifyTarget(ctx,b,i.Target,i.Requirements());if e!=nil{return pinkman.Result{},e}
  i.Target=t
- if e:=validateSchemas(i);e!=nil{return pinkman.Result{},e}
+ schemas,e:=compileSchemas(i);if e!=nil{return pinkman.Result{},e}
  var result pinkman.Result
  var err error
  if b.config.Protocol==pinkman.TransportResponses{result,err=b.responses(ctx,i)}else{result,err=b.chat(ctx,i)}
  if err!=nil{return pinkman.Result{},err}
- if e:=validateResult(i,result);e!=nil{return pinkman.Result{},e}
+ if e:=schemas.validateResult(result);e!=nil{return pinkman.Result{},e}
  return result,nil
 }
