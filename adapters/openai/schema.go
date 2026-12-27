@@ -40,22 +40,22 @@ func compileSchemas(i pinkman.Invocation)(compiledSchemas,error){
  return c,nil
 }
 func validateJSON(schema *jsonschema.Schema,raw []byte)error{
- if !json.Valid(raw){return pinkman.ErrProtocol}
+ if !json.Valid(raw){return protocolError("result is not valid JSON")}
  var value any
  dec:=json.NewDecoder(bytes.NewReader(raw));dec.UseNumber()
- if dec.Decode(&value)!=nil || schema.Validate(value)!=nil{return pinkman.ErrProtocol}
+ if dec.Decode(&value)!=nil || schema.Validate(value)!=nil{return protocolError("result does not satisfy its declared JSON schema")}
  return nil
 }
 func(c compiledSchemas)validateResult(r pinkman.Result)error{
  if r.Status==pinkman.StatusCompleted && c.output!=nil{
-  if e:=validateJSON(c.output,[]byte(r.Output));e!=nil{return e}
+  if e:=validateJSON(c.output,[]byte(r.Output));e!=nil{return fmt.Errorf("structured output: %w",e)}
  }
  if r.Status!=pinkman.StatusToolCalls{return nil}
  seen:=map[string]bool{}
  for _,call:=range r.ToolCalls{
-  if seen[call.ID]{return pinkman.ErrProtocol};seen[call.ID]=true
-  s,ok:=c.tools[call.Name];if !ok{return pinkman.ErrProtocol}
-  if e:=validateJSON(s,call.Arguments);e!=nil{return e}
+  if seen[call.ID]{return protocolError("response reuses a tool call ID")};seen[call.ID]=true
+  s,ok:=c.tools[call.Name];if !ok{return protocolError("response requests an undeclared tool")}
+  if e:=validateJSON(s,call.Arguments);e!=nil{return fmt.Errorf("tool arguments: %w",e)}
  }
  return nil
 }
