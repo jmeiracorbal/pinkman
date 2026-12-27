@@ -28,16 +28,16 @@ func(b *Backend)responses(ctx context.Context,i pinkman.Invocation)(pinkman.Resu
  if len(i.Tools)>0{ts:=[]any{};for _,t:=range i.Tools{ts=append(ts,map[string]any{"type":"function","name":t.Name,"description":t.Description,"parameters":t.Parameters})};p["tools"]=ts}
  raw,e:=b.request(ctx,http.MethodPost,"/responses",p);if e!=nil{return pinkman.Result{},e}
  var v struct{Status string;Output []json.RawMessage;Usage *struct{Input *int64 `json:"input_tokens"`;Output *int64 `json:"output_tokens"`;Total *int64 `json:"total_tokens"`}}
- if json.Unmarshal(raw,&v)!=nil{return pinkman.Result{},pinkman.ErrProtocol}
+ if json.Unmarshal(raw,&v)!=nil{return pinkman.Result{},protocolError("responses body does not match the response envelope")}
  r:=pinkman.Result{Raw:raw,Status:pinkman.Status(v.Status)}
- switch r.Status{case pinkman.StatusCompleted,pinkman.StatusIncomplete,pinkman.StatusFailed,pinkman.StatusCanceled:default:return pinkman.Result{},pinkman.ErrProtocol}
+ switch r.Status{case pinkman.StatusCompleted,pinkman.StatusIncomplete,pinkman.StatusFailed,pinkman.StatusCanceled:default:return pinkman.Result{},protocolError("responses status is unsupported")}
  if v.Usage!=nil{r.Usage=&pinkman.Usage{InputTokens:v.Usage.Input,OutputTokens:v.Usage.Output,TotalTokens:v.Usage.Total}}
  refused:=false
- for _,x:=range v.Output{var item responseItem;if json.Unmarshal(x,&item)!=nil || item.Type==""{return pinkman.Result{},pinkman.ErrProtocol}
- switch item.Type{case "message":if item.Role!="assistant"{return pinkman.Result{},pinkman.ErrProtocol};for _,part:=range item.Content{switch part.Type{case "output_text":r.Output+=part.Text;case "refusal":refused=true}}
- case "function_call":if item.CallID==""||item.Name==""||!json.Valid([]byte(item.Arguments)){return pinkman.Result{},pinkman.ErrProtocol};r.ToolCalls=append(r.ToolCalls,pinkman.ToolCall{ID:item.CallID,Name:item.Name,Arguments:json.RawMessage(item.Arguments)})
+ for _,x:=range v.Output{var item responseItem;if json.Unmarshal(x,&item)!=nil || item.Type==""{return pinkman.Result{},protocolError("responses output item is invalid")}
+ switch item.Type{case "message":if item.Role!="assistant"{return pinkman.Result{},protocolError("responses message role is not assistant")};for _,part:=range item.Content{switch part.Type{case "output_text":r.Output+=part.Text;case "refusal":refused=true}}
+ case "function_call":if item.CallID==""||item.Name==""||!json.Valid([]byte(item.Arguments)){return pinkman.Result{},protocolError("responses function call is invalid")};r.ToolCalls=append(r.ToolCalls,pinkman.ToolCall{ID:item.CallID,Name:item.Name,Arguments:json.RawMessage(item.Arguments)})
  }}
- if r.Status==pinkman.StatusCompleted{if refused{r.Status=pinkman.StatusRefused}else if len(r.ToolCalls)>0{r.Status=pinkman.StatusToolCalls}else if r.Output==""{return pinkman.Result{},pinkman.ErrProtocol}}
+ if r.Status==pinkman.StatusCompleted{if refused{r.Status=pinkman.StatusRefused}else if len(r.ToolCalls)>0{r.Status=pinkman.StatusToolCalls}else if r.Output==""{return pinkman.Result{},protocolError("completed response has neither text nor tool calls")}}
  if r.Status==pinkman.StatusToolCalls{continuation:=input;for _,x:=range v.Output{continuation=append(continuation,x)};history,e:=json.Marshal(continuation);if e!=nil{return pinkman.Result{},e};r.Continuation,e=pinkman.NewContinuation(i.Target,history,r.ToolCalls);if e!=nil{return pinkman.Result{},e}}
  return r,nil
 }

@@ -47,15 +47,15 @@ func(b *Backend)request(ctx context.Context,method,path string,payload any)([]by
  defer resp.Body.Close()
  if resp.StatusCode<200 || resp.StatusCode>=300{return nil,&HTTPError{resp.StatusCode}}
  data,e:=io.ReadAll(io.LimitReader(resp.Body,b.config.MaxResponseBytes+1));if e!=nil{return nil,e}
- if int64(len(data))>b.config.MaxResponseBytes || !json.Valid(data){return nil,pinkman.ErrProtocol}
+ if int64(len(data))>b.config.MaxResponseBytes{return nil,protocolError("HTTP response exceeds the configured bound")};if !json.Valid(data){return nil,protocolError("HTTP response is not valid JSON")}
  return data,nil
 }
 func(b *Backend)Discover(ctx context.Context)([]pinkman.Target,error){
  raw,e:=b.request(ctx,http.MethodGet,"/models",nil);if e!=nil{return nil,e}
  var p struct{Data []struct{ID string} }
- if json.Unmarshal(raw,&p)!=nil || p.Data==nil{return nil,pinkman.ErrProtocol}
+ if json.Unmarshal(raw,&p)!=nil || p.Data==nil{return nil,protocolError("models response is not a valid data array")}
  out:=make([]pinkman.Target,0,len(p.Data));seen:=map[string]bool{}
- for _,m:=range p.Data{if strings.TrimSpace(m.ID)=="" || seen[m.ID]{return nil,pinkman.ErrProtocol};seen[m.ID]=true
+ for _,m:=range p.Data{if strings.TrimSpace(m.ID)=="" || seen[m.ID]{return nil,protocolError("models response contains an empty or duplicate model ID")};seen[m.ID]=true
  out=append(out,pinkman.Target{Backend:b.ID(),Model:m.ID,Transport:b.config.Protocol,Priority:b.config.Priority,Capabilities:pinkman.EffectiveCapabilities(b.config.ModelCapabilities[m.ID],[]pinkman.Capability{pinkman.CapabilityText,pinkman.CapabilityTools,pinkman.CapabilityStructuredOutput})})}
  return out,nil
 }
