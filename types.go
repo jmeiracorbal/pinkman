@@ -75,10 +75,20 @@ type OutputFormat struct {
  Name string
  Schema json.RawMessage
 }
+// ToolChoice controls native function selection for a single invocation.
+// A zero value leaves selection to the protocol's ordinary semantics;
+// callers requiring a guarantee must declare it explicitly.
+type ToolChoice string
+const (
+ ToolChoiceAuto ToolChoice = "auto"
+ ToolChoiceRequired ToolChoice = "required"
+ ToolChoiceNone ToolChoice = "none"
+)
 type Invocation struct {
  Target Target
  Messages []Message
  Tools []Tool
+ ToolChoice ToolChoice
  OutputFormat *OutputFormat
  RequiredCapabilities []Capability
  MaxOutputTokens *int
@@ -118,6 +128,10 @@ func (i Invocation) Validate() error {
  }
  seen:=map[string]bool{}
  for _,t:=range i.Tools { if t.Name=="" || seen[t.Name] || !json.Valid(t.Parameters) { return ErrInvalidInvocation }; seen[t.Name]=true }
+ if i.ToolChoice!="" {
+  if len(i.Tools)==0{return fmt.Errorf("%w: explicit tool choice requires declared tools",ErrInvalidInvocation)}
+  switch i.ToolChoice{case ToolChoiceAuto,ToolChoiceRequired,ToolChoiceNone:default:return fmt.Errorf("%w: unknown tool choice",ErrInvalidInvocation)}
+ }
  if i.OutputFormat!=nil { if i.OutputFormat.Name=="" || !json.Valid(i.OutputFormat.Schema) { return ErrInvalidInvocation } }
  if i.Continuation!=nil { if _,e:=i.Continuation.Resume(i.Target,i.Messages);e!=nil{return e} } else if e:=ValidateHistory(i.Messages);e!=nil{return e}
  return nil
@@ -137,3 +151,15 @@ type Backend interface {
 }
 // DefaultTargetProvider must return an explicit default verified against current discovery.
 type DefaultTargetProvider interface { DefaultTarget(context.Context) (Target,error) }
+
+// ValidateToolChoiceResult checks the backend-independent selection contract.
+// Refusals, failures and incomplete responses remain their original statuses.
+func(i Invocation)ValidateToolChoiceResult(r Result)error{
+ switch i.ToolChoice{
+ case ToolChoiceRequired:
+  if r.Status==StatusCompleted || r.Status==StatusToolCalls&&len(r.ToolCalls)==0{return fmt.Errorf("%w: required tool call missing",ErrProtocol)}
+ case ToolChoiceNone:
+  if len(r.ToolCalls)>0||r.Status==StatusToolCalls{return fmt.Errorf("%w: tool call forbidden by invocation",ErrProtocol)}
+ }
+ return nil
+}
