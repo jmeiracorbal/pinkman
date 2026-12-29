@@ -56,5 +56,7 @@ func(c *Catalog)Execute(ctx context.Context,i Invocation)(Result,error){
  if e:=i.Validate();e!=nil{return Result{},e}
  b,ok:=c.backends[i.Target.Backend];if !ok{return Result{},ErrNoCompatibleTarget}
  if strings.TrimSpace(i.Target.Model)==""||i.Target.Transport==""{return Result{},ErrNoCompatibleTarget}
- return b.Execute(ctx,i)
+ r,e:=b.Execute(ctx,i);if e!=nil{return Result{},e}
+ if e:=i.ValidateToolChoiceResult(r);e!=nil{return Result{},e}
+ return r,nil
 }

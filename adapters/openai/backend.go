@@ -69,6 +69,7 @@ func(b *Backend)Execute(ctx context.Context,i pinkman.Invocation)(pinkman.Result
  var err error
  if b.config.Protocol==pinkman.TransportResponses{result,err=b.responses(ctx,i)}else{result,err=b.chat(ctx,i)}
  if err!=nil{return pinkman.Result{},err}
+ if e:=i.ValidateToolChoiceResult(result);e!=nil{return pinkman.Result{},e}
  if e:=schemas.validateResult(result);e!=nil{return pinkman.Result{},e}
  return result,nil
 }

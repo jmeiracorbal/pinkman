@@ -27,3 +27,7 @@ No provider family is assumed compatible. Real CLI versions and endpoints must b
 ## Validation
 
 Run go mod tidy -diff, go test -race ./..., go vet ./..., and go build ./....
+
+### Explicit tool selection
+
+For invocations with declared tools, set `Invocation.ToolChoice` to `ToolChoiceRequired`, `ToolChoiceAuto` or `ToolChoiceNone` to request the corresponding native selection policy. Both HTTP protocols transmit `tool_choice` alongside an optional `OutputFormat`. A completed response without the required tool call, or a call when tools are forbidden, is a protocol error. The caller chooses the policy for each continuation; Pinkman does not retry, switch protocols or remove the output schema to accommodate a provider. Omitting the field leaves the original optional tool-selection behavior unchanged. The command adapter cannot execute declared tools.
